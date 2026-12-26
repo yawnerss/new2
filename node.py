@@ -46,6 +46,28 @@ def log(message):
 
 
 # ==========================================
+# COMMAND CHECK
+# ==========================================
+
+def has_command(command):
+    if os.name == "nt":
+        check = "where"
+    else:
+        check = "command"
+
+    if check == "where":
+        return subprocess.call(
+            ["where", command],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE
+        ) == 0
+
+    return subprocess.call(
+        ["sh", "-c", "command -v {} >/dev/null 2>&1".format(command)]
+    ) == 0
+
+
+# ==========================================
 # COMMAND EXECUTION
 # ==========================================
 
@@ -60,12 +82,15 @@ def execute(command, cwd=None, env=None):
 
 
 # ==========================================
-# INSTALL SYSTEM PACKAGES
+# INSTALL BASE PACKAGES
 # ==========================================
 
 def install_packages():
 
-    if shutil.which("apk") if hasattr(shutil, "which") else False:
+    if has_command("apk"):
+
+        log("Installing Alpine packages...")
+
         execute(["apk", "update"])
         execute(["apk", "upgrade", "--no-cache"])
 
@@ -76,18 +101,33 @@ def install_packages():
             "build-base", "python3"
         ])
 
-    elif os.path.exists("/usr/bin/apt-get"):
+    elif has_command("apt-get"):
+
+        log("Installing Debian packages...")
+
         execute(["apt-get", "update"])
 
         execute([
             "apt-get", "install", "-y",
             "bash", "curl", "git",
-            "build-essential", "python3",
-            "nodejs", "npm"
+            "build-essential",
+            "python3", "nodejs", "npm"
+        ])
+
+    elif has_command("pkg"):
+
+        log("Installing Termux packages...")
+
+        execute(["pkg", "update", "-y"])
+
+        execute([
+            "pkg", "install", "-y",
+            "bash", "curl", "git",
+            "nodejs", "python"
         ])
 
     else:
-        log("Package manager not detected.")
+        log("No supported package manager detected.")
 
 
 # ==========================================
@@ -98,8 +138,9 @@ def install_nvm():
 
     home = os.path.expanduser("~")
     nvm_dir = os.path.join(home, ".nvm")
+    nvm_script = os.path.join(nvm_dir, "nvm.sh")
 
-    if not os.path.exists(os.path.join(nvm_dir, "nvm.sh")):
+    if not os.path.isfile(nvm_script):
 
         log("Installing NVM...")
 
@@ -110,18 +151,17 @@ def install_nvm():
 
         execute(["bash", "-c", command])
 
-    nvm_script = os.path.join(nvm_dir, "nvm.sh")
-
-    if not os.path.exists(nvm_script):
+    if not os.path.isfile(nvm_script):
         raise Exception("NVM installation failed.")
 
-    log("Installing Node.js {}".format(NODE_VERSION))
+    log("Installing Node.js {}...".format(NODE_VERSION))
 
     command = (
         '. "{}" && nvm install {} && nvm use {}'
     ).format(nvm_script, NODE_VERSION, NODE_VERSION)
 
-    execute(["bash", "-c", command])
+    if execute(["bash", "-c", command]) != 0:
+        raise Exception("Node.js installation failed.")
 
     return nvm_script
 
@@ -138,19 +178,24 @@ def get_node_environment(nvm_script):
 
     process = subprocess.Popen(
         ["bash", "-c", command],
-        stdout=subprocess.PIPE
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE
     )
 
-    output = process.communicate()[0]
+    output, error = process.communicate()
 
-    environment = os.environ.copy()
+    if process.returncode != 0:
+        raise Exception("Unable to load Node.js environment.")
 
     if not isinstance(output, str):
         output = output.decode("utf-8", "replace")
 
+    environment = os.environ.copy()
+
     for line in output.splitlines():
 
         if "=" in line:
+
             key, value = line.split("=", 1)
             environment[key] = value
 
@@ -164,12 +209,13 @@ def get_node_environment(nvm_script):
 def clone_repository():
 
     if os.path.isdir(REPO_DIR):
+
         log("Repository already exists.")
-        return True
+        return
 
     for attempt in range(1, CLONE_RETRIES + 1):
 
-        log("Cloning attempt {}/{}".format(
+        log("Cloning repository: {}/{}".format(
             attempt, CLONE_RETRIES
         ))
 
@@ -179,18 +225,16 @@ def clone_repository():
 
         if result == 0:
             log("Repository cloned successfully.")
-            return True
+            return
 
-        log("Clone failed.")
-
-        if attempt < CLONE_RETRIES:
-            time.sleep(5)
+        log("Clone failed. Retrying in 5 seconds.")
+        time.sleep(5)
 
     raise Exception("Unable to clone repository.")
 
 
 # ==========================================
-# INSTALL DEPENDENCIES
+# INSTALL NPM DEPENDENCIES
 # ==========================================
 
 def install_dependencies(environment):
@@ -243,28 +287,25 @@ def start_application(environment, deadline):
 
 
 # ==========================================
-# INSTANCE RUNNER
+# MAIN RUNNER
 # ==========================================
 
-def run_instance(nvm_script):
-
-    log("Starting Node application.")
+def run_application(nvm_script):
 
     environment = get_node_environment(nvm_script)
 
-    log("Node: {}".format(
-        subprocess.check_output(
-            ["node", "--version"],
-            env=environment
-        ).strip()
-    ))
+    node_version = subprocess.check_output(
+        ["node", "--version"],
+        env=environment
+    ).strip()
 
-    log("npm: {}".format(
-        subprocess.check_output(
-            ["npm", "--version"],
-            env=environment
-        ).strip()
-    ))
+    npm_version = subprocess.check_output(
+        ["npm", "--version"],
+        env=environment
+    ).strip()
+
+    log("Node version: {}".format(node_version))
+    log("NPM version: {}".format(npm_version))
 
     clone_repository()
 
@@ -276,8 +317,7 @@ def run_instance(nvm_script):
 
         if not install_dependencies(environment):
 
-            log("npm installation failed. Retrying.")
-
+            log("NPM installation failed.")
             time.sleep(INSTALL_RETRY_DELAY)
             continue
 
@@ -286,36 +326,34 @@ def run_instance(nvm_script):
             deadline
         )
 
+        if exit_code is None:
+            break
+
         remaining = int(deadline - time.time())
 
         if remaining <= 0:
             break
 
-        if exit_code is None:
-            break
-
-        log("Application exited: {}".format(exit_code))
-
-        log("Restarting in {} seconds.".format(
-            RESTART_DELAY
-        ))
+        log("Node exited with code {}.".format(exit_code))
+        log("Remaining time: {} seconds.".format(remaining))
+        log("Restarting in {} seconds.".format(RESTART_DELAY))
 
         time.sleep(RESTART_DELAY)
 
-    log("Runner finished.")
+    log("Execution finished.")
 
 
 # ==========================================
-# MAIN
+# ENTRY POINT
 # ==========================================
 
 def main():
 
     print("=" * 50)
-    print("         UNIVERSAL NODE APP RUNNER")
+    print("          NODE APP RUNNER")
     print("=" * 50)
 
-    if not shutil.which("git") if hasattr(shutil, "which") else not os.system("git --version > /dev/null 2>&1") == 0:
+    if not has_command("git"):
         log("Git is not installed.")
         return
 
@@ -323,7 +361,7 @@ def main():
 
     nvm_script = install_nvm()
 
-    run_instance(nvm_script)
+    run_application(nvm_script)
 
 
 if __name__ == "__main__":
