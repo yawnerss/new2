@@ -19,7 +19,7 @@ function generateBotId() {
 // ========== CONFIGURATION ==========
 const BOT_ID = generateBotId();
 const BOT_NAME = process.env.BOT_NAME || `Bot-${Math.floor(Math.random() * 10000)}`;
-const MASTER_SERVER = process.env.MASTER_SERVER || 'https://flood-of-noah-7bs7.onrender.com';
+const MASTER_SERVER = process.env.MASTER_SERVER || 'https://new2-9asy.onrender.com';
 const PORT = 0; // random available port
 
 let registrationAttempts = 0;
