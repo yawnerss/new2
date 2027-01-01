@@ -1,0 +1,14 @@
+{
+  "name": "new2",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "axios": "latest",
+    "express": "latest",
+    "colors": "latest",
+    "socks": "latest",
+    "yargs": "latest",
+    "cookie-parser": "latest",
+    "hpack": "latest"
+  }
+}
