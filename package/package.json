@@ -3,12 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "dependencies": {
-    "axios": "latest",
-    "express": "latest",
-    "colors": "latest",
-    "socks": "latest",
-    "yargs": "latest",
-    "cookie-parser": "latest",
-    "hpack": "latest"
+    "axios": "^1.7.9",
+    "express": "^4.21.2",
+    "colors": "^1.4.0",
+    "socks": "^2.8.3",
+    "yargs": "^17.7.2",
+    "cookie-parser": "^1.4.7",
+    "hpack": "^1.0.0"
   }
 }
